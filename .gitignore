@@ -1,0 +1,7 @@
+node_modules
+dist
+.DS_Store
+*.local
+promo/node_modules
+promo/out
+promo/*.mp4

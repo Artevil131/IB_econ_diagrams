@@ -1,0 +1,9 @@
+{
+  "name": "econ-diagrams-promo",
+  "private": true,
+  "type": "module",
+  "description": "Tooling that records the feature video of the app (not part of the app itself).",
+  "dependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Econ Diagrams — meme diagrams</title>
+<link rel="stylesheet" href="/node_modules/@fontsource-variable/inter/index.css" />
+<style>
+  /* Joke diagrams about IB life, drawn with the app's own shapes and renderer (so each could be redrawn in the app).
+     memes.html?m=0 … shows one; memes.mjs photographs them all into ../memes/. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1200px; height: 900px; overflow: hidden; background: #fff; }
+  body { display: flex; flex-direction: column; align-items: center; font-family: 'Inter Variable', Inter, system-ui, sans-serif; color: #0f172a; -webkit-font-smoothing: antialiased; }
+  h1 { margin: 44px 40px 0; font-size: 46px; font-weight: 720; letter-spacing: -0.03em; line-height: 1.1; text-align: center; }
+  p { margin: 12px 40px 0; font-size: 23px; font-weight: 500; letter-spacing: -0.01em; color: #64748b; text-align: center; }
+  #pic { flex: 1; min-height: 0; width: 100%; padding: 14px 60px 6px; }
+  #pic svg { display: block; width: 100%; height: 100%; }
+  footer { margin: 0 0 22px; font-size: 18px; font-weight: 550; color: #94a3b8; letter-spacing: -0.005em; }
+</style>
+</head>
+<body>
+<h1 id="title"></h1>
+<p id="sub"></p>
+<div id="pic"></div>
+<footer>drawn on econ.artem.love</footer>
+
+<script type="module">
+import { renderShape, textWidth } from '/src/render.ts';
+import { S, base } from '/src/state.ts';
+
+const INK = '#0f172a', GREY = '#64748b', BLUE = '#2563eb', RED = '#dc2626', GREEN = '#16a34a', PURPLE = '#7c3aed', ORANGE = '#ea580c';
+const b = (stroke = INK, more = {}) => ({ ...base(), stroke, width: 2, dash: 'solid', fontSize: 16, ...more });
+const axes = (xLabel, yLabel, more = {}) => ({ ...b(), type: 'axes', x: 0, y: 300, w: 380, h: 300, xLabel, yLabel, origin: '0', xTick: 'Q', yTick: 'P', ...more });
+const line = (x1, y1, x2, y2, label = '', color = INK, more = {}) => ({ ...b(color), type: 'line', x1, y1, x2, y2, label, labelAt: 'end', arrowStart: false, arrowEnd: false, ...more });
+const curve = (pts, label = '', color = INK, more = {}) => ({ ...b(color), type: 'curve', pts: pts.map(([x, y]) => ({ x, y })), label, labelAt: 'end', arrowStart: false, arrowEnd: false, ...more });
+const point = (x, y, label = '', xLabel = '', yLabel = '', more = {}) => ({ ...b(INK, { width: 1.25, dash: 'dashed' }), type: 'point', x, y, r: 3.5, label, dropX: !!xLabel, dropY: !!yLabel, xLabel, yLabel, ...more });
+const text = (x, y, str, color = INK, more = {}) => ({ ...b(color, { fontSize: 14 }), type: 'text', x, y, text: str, ...more });
+const area = (pts, fill, label = '') => ({ ...b(INK, { width: 0 }), type: 'area', pts: pts.map(([x, y]) => ({ x, y })), fill, fillOpacity: 0.22, label, pattern: 'solid' });
+const arrow = (x1, y1, x2, y2, color = GREY, both = false) => line(x1, y1, x2, y2, '', color, { width: 1.5, arrowEnd: true, arrowStart: both });
+
+// a label that would sit on the end of a level line goes past it instead
+const past = (label, size = 16) => ({ off: { label: { x: textWidth(label, size) / 2 + 2, y: 0 } } });
+
+// numbered axes: where a value sits (the scale stops 26px short of the arrowhead)
+const X = (v, max, w = 380) => (v * (w - 26)) / max, Y = (v, max, h = 300) => 300 - (v * (h - 26)) / max;
+
+const MEMES = [
+  {
+    file: 'sleep-vs-grades', title: 'The IB Phillips curve', sub: 'In the short run there is a trade-off between sleep and grades.',
+    shapes: () => {
+      const g = v => X(v, 45), s = v => Y(v, 10);
+      const at = v => 9.5 - ((v - 22) * 8.5) / 23;   // hours of sleep the short-run line gives at a grade
+      return [
+        axes('Predicted grade', 'Sleep (hours a night)', { xMax: 45, xStep: 5, yMax: 10, yStep: 2 }),
+        line(g(22), s(at(22)), g(45), s(at(45)), 'Short run', BLUE),
+        line(g(38), 300, g(38), 22, 'Long run: “good enough”', RED),
+        point(g(38), s(at(38)), '', '', 'Me'),
+        text(g(22) - 150, s(at(22)) + 5, 'well rested, failing', GREY),
+        text(g(45) + 10, s(at(45)) - 14, '45 points, no sleep', GREY),
+      ];
+    },
+  },
+  {
+    file: 'ppc', title: 'Production possibilities of an IB student', sub: 'Scarcity: unlimited deadlines, limited hours.',
+    shapes: () => [
+      axes('Sleep', 'Grades'),
+      curve([[0, 48], [150, 78], [262, 160], [318, 300]], 'PPC', BLUE, { off: { label: { x: 26, y: -46 } } }),
+      point(203, 107, 'A:  the student in the syllabus'),
+      point(78, 212, 'B:  me, scrolling'), text(87, 226, '(unemployed resources)', GREY, { fontSize: 13 }),
+      point(292, 62, 'C:  7s, sleep and a social life'), text(301, 76, '(unattainable)', GREY, { fontSize: 13 }),
+    ],
+  },
+  {
+    file: 'price-ceiling', title: 'The market for time in DP2', sub: 'A maximum of 24 hours in a day creates a shortage.',
+    shapes: () => [
+      axes('Hours', 'Value of one hour'),
+      line(40, 40, 320, 270, 'Hours needed', BLUE),
+      line(40, 270, 300, 56, 'Hours that exist', RED),
+      line(0, 215, 352, 215, '24 h in a day (max)', GREEN, past('24 h in a day (max)')),
+      point(106.8, 215, '', 'have', ''),
+      point(253, 215, '', 'need', ''),
+      point(174, 150, '', '', 'fair'),
+      arrow(112, 352, 248, 352, GREY, true),
+      text(127, 374, 'shortage  =  sleep', INK, { fontSize: 15, bold: true }),
+      text(54, 32, 'IA + EE + TOK + CAS', GREY, { fontSize: 13 }),
+    ],
+  },
+  {
+    file: 'lorenz', title: 'Group project: the Lorenz curve', sub: 'The distribution of work is not quite equal.',
+    shapes: () => {
+      const bow = [[0, 300], [120, 292], [220, 268], [285, 210], [318, 110], [330, 30]];
+      return [
+        area([[0, 300], ...Array.from({ length: 21 }, (_, i) => { const t = i / 20, x = 330 * t; return [x, 300 - 270 * t ** 6.5]; }), [330, 30]], PURPLE, ''),
+        axes('Cumulative % of group members', 'Cumulative % of the work', { titles: 'along' }),
+        line(0, 300, 330, 30, 'What the teacher sees', INK),
+        curve(Array.from({ length: 12 }, (_, i) => { const t = i / 11, x = 330 * t; return [x, 300 - 270 * t ** 6.5]; }), '', PURPLE),
+        text(232, 291, 'What actually happens', PURPLE),
+        text(168, 196, 'Gini ≈ 0.9', INK, { fontSize: 17, bold: true }),
+        text(356, 132, 'one person,', GREY, { fontSize: 13 }), text(356, 148, 'the night before', GREY, { fontSize: 13 }),
+        arrow(352, 134, 326, 120, GREY),
+      ];
+    },
+  },
+  {
+    file: 'business-cycle', title: 'The motivation cycle', sub: 'Actual output fluctuates around potential output.',
+    shapes: () => [
+      axes('Time (DP1 → DP2)', 'Motivation'),
+      line(10, 226, 366, 92, 'What teachers assume', GREY, { dash: 'dashed', width: 1.5, ...past('What teachers assume') }),
+      curve([[10, 200], [50, 120], [105, 250], [160, 108], [212, 262], [262, 84], [306, 250], [350, 40]], 'Actual', BLUE),
+      text(4, 104, 'new stationery', GREEN, { fontSize: 13 }),
+      text(52, 272, 'first test back', RED, { fontSize: 13 }),
+      text(110, 92, 'one good grade', GREEN, { fontSize: 13 }),
+      text(194, 284, 'mocks', RED, { fontSize: 13 }),
+      text(220, 68, 'IA handed in', GREEN, { fontSize: 13 }),
+      text(262, 272, 'EE first draft', RED, { fontSize: 13 }),
+    ],
+  },
+  {
+    file: 'diminishing-returns', title: 'The law of diminishing returns', sub: 'Adding more coffee to a fixed amount of brain.',
+    shapes: () => [
+      axes('Cups of coffee', 'Marks'),
+      curve([[0, 290], [70, 210], [140, 92], [205, 52], [270, 96], [330, 236]], 'Total marks', ORANGE),
+      point(205, 52, '', 'go to bed', 'max'),
+      text(14, 122, 'increasing', GREEN, { fontSize: 13 }), text(14, 138, 'returns', GREEN, { fontSize: 13 }),
+      text(222, 38, 'diminishing', GREY, { fontSize: 13 }),
+      text(322, 140, 'negative returns:', RED, { fontSize: 13 }), text(322, 156, '4 a.m., rereading', RED, { fontSize: 13 }), text(322, 172, 'the same line', RED, { fontSize: 13 }),
+    ],
+  },
+];
+window.MEMES = MEMES.map(m => m.file);
+
+const m = MEMES[+new URLSearchParams(location.search).get('m') || 0];
+document.getElementById('title').textContent = m.title;
+document.getElementById('sub').textContent = m.sub;
+const shapes = m.shapes(), doc = { ...S.doc, grid: false, font: 'inter', shapes };
+const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+svg.setAttribute('font-family', 'Inter Variable');
+for (const sh of shapes) svg.append(renderShape(sh, doc, false));
+document.getElementById('pic').append(svg);
+await document.fonts.ready;
+const box = svg.getBBox(), pad = 10;
+svg.setAttribute('viewBox', `${box.x - pad} ${box.y - pad} ${box.width + 2 * pad} ${box.height + 2 * pad}`);
+window.ready = true;
+</script>
+</body>
+</html>
