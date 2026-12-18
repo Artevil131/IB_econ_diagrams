@@ -12,6 +12,8 @@ interface Base {
   italic?: boolean;
   /** user-dragged offsets for labels, keyed by label name */
   off?: Record<string, Pt>;
+  /** shapes that share a group id are selected and moved as one */
+  group?: string;
 }
 /** (x, y) is the origin (bottom-left corner); the axes extend right by w and up by h. */
 export interface AxesShape extends Base {
@@ -37,8 +39,9 @@ export interface PointShape extends Base {
   dropX: boolean; dropY: boolean; xLabel: string; yLabel: string;
 }
 export interface TextShape extends Base { type: 'text'; x: number; y: number; text: string }
-export interface RectShape extends Base { type: 'rect'; x: number; y: number; w: number; h: number; fill: string; fillOpacity: number }
-export interface EllipseShape extends Base { type: 'ellipse'; x: number; y: number; w: number; h: number; fill: string; fillOpacity: number }
+/** `label` is text written in the middle of the figure; `square` keeps its width and height equal. */
+export interface RectShape extends Base { type: 'rect'; x: number; y: number; w: number; h: number; fill: string; fillOpacity: number; label?: string; square?: boolean }
+export interface EllipseShape extends Base { type: 'ellipse'; x: number; y: number; w: number; h: number; fill: string; fillOpacity: number; label?: string; square?: boolean }
 export type Pattern = 'solid' | 'lines' | 'cross';
 export interface AreaShape extends Base { type: 'area'; pts: Pt[]; fill: string; fillOpacity: number; label: string; pattern: Pattern; auto?: boolean;
   /** where the label goes: on the area, beside it with a pointer line, or in a colour key below the axes */

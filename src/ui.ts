@@ -50,6 +50,8 @@ export const icons: Record<string, string> = {
   front: I('M4 15l8 4.500 8-4.500M12 4.500L4 9l8 4.500L20 9z'),
   back: I('M4 9l8-4.500L20 9M12 19.500L4 15l8-4.500 8 4.500z'),
   copy: I('M9 9h10.500v10.500H9zM5 15H4.500V4.500H15V5'),
+  group: I('M4.500 4.500h9v9h-9zM10.500 10.500h9v9h-9z'),
+  ungroup: I('M4 4h7v7H4zM13 13h7v7h-7z'),
   trash: I('M5 7h14M10 7V4.500h4V7M7 7l.800 12.500h8.400L17 7'),
   close: I('M6 6l12 12M18 6L6 18'),
   magnet: I('M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4'),
@@ -60,3 +62,25 @@ export const icons: Record<string, string> = {
   search: I('M16 16l4 4', '<circle cx="10.500" cy="10.500" r="6"/>'),
   presets: I('M4 4.500h6.500v6.500H4zM13.500 4.500H20v6.500h-6.500zM4 14h6.500v6.500H4zM13.500 14H20v6.500h-6.500z'),
 };
+
+// ---- motion ----
+const EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A block that has just been shown opens out from nothing. It grows only as far as the window is tall: a long list
+ *  that grew to its full height in the same time would be past the eye in a frame or two, and look like a jump. */
+export function unfold(el: HTMLElement, content: HTMLElement = el, ms = 260) {
+  if (calm() || !el.animate) return;
+  const to = Math.min(content.scrollHeight, innerHeight);
+  el.animate([{ height: '0px', opacity: 0, overflow: 'hidden' }, { opacity: 1, offset: 0.5 }, { height: `${to}px`, opacity: 1, overflow: 'hidden' }], { duration: ms, easing: EASE });
+}
+
+/** Makes a change that resizes a box, and glides the box from its old size to the new one. */
+export function glide(el: HTMLElement, change: () => void, ms = 220) {
+  const a = el.getBoundingClientRect();
+  change();
+  if (calm() || !el.animate) return;
+  const b = el.getBoundingClientRect();
+  const frame = (r: DOMRect) => ({ width: `${r.width}px`, height: `${r.height}px`, overflow: 'hidden' });
+  el.animate([frame(a), frame(b)], { duration: ms, easing: EASE });
+}

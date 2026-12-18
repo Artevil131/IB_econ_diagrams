@@ -3,7 +3,7 @@ import type { AxesShape, Doc, Shape } from '../types';
 import { S, blankDoc, emit, on, practice, setMode, setSel, setTool } from '../state';
 import { TEMPLATES, UNITS, type Template } from '../templates';
 import { el, fontFamily, renderShape } from '../render';
-import { h, icons } from '../ui';
+import { h, icons, unfold } from '../ui';
 import { entry, matcher } from '../search';
 import { grade, type Result } from './grade';
 import { BANK, LOOKALIKES } from './bank';
@@ -203,7 +203,7 @@ export function initLearn(api: { fit: () => void }) {
       if (!ds.length && !cs.length) return null;
       const sc: Scope = { title: t, topic: t }, key = 't' + t;
       const block = h('div', { class: 'l-topic' + (open[key] ? ' open' : '') },
-        h('button', { type: 'button', class: 'l-row', 'aria-expanded': String(!!open[key]), onclick: () => { open[key] = !open[key]; block.classList.toggle('open', open[key]); } }, h('span', { class: 'l-row-t' }, t), meter(sc), h('span', { class: 'chev', html: icons.right })),
+        h('button', { type: 'button', class: 'l-row', 'aria-expanded': String(!!open[key]), onclick: () => { open[key] = !open[key]; block.classList.toggle('open', open[key]); if (open[key]) unfold(block.lastElementChild as HTMLElement); } }, h('span', { class: 'l-row-t' }, t), meter(sc), h('span', { class: 'chev', html: icons.right })),
         h('div', { class: 'l-sub' }, row(sc, 'Mixed questions on this topic', true), ...ds.map(item), ...cs.map(calcItem)));
       return block;
     };
@@ -222,7 +222,7 @@ export function initLearn(api: { fit: () => void }) {
         if (!rows.length) return '';
         const d = done({ title: '', unit: u.n });
         const unit = h('div', { class: 'unit' + (open[u.n] ? ' open' : '') },
-          h('button', { type: 'button', class: 'unit-head', onclick: () => { open[u.n] = !open[u.n]; unit.classList.toggle('open', open[u.n]); } },
+          h('button', { type: 'button', class: 'unit-head', onclick: () => { open[u.n] = !open[u.n]; unit.classList.toggle('open', open[u.n]); if (open[u.n]) { const b = unit.lastElementChild as HTMLElement; unfold(b, b.firstElementChild as HTMLElement); } } },
             h('span', { class: 'unit-n' }, String(u.n)), h('span', { class: 'unit-title' }, u.title), h('span', { class: 'unit-count' }, `${d.n} / ${d.of}`), h('span', { class: 'chev', html: icons.right })),
           h('div', { class: 'unit-body' }, h('div', { class: 'unit-in' }, row({ title: `Unit ${u.n} · ${u.title}`, unit: u.n }, 'Mixed questions from the whole unit', true), ...rows)));
         return unit;

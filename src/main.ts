@@ -2,7 +2,7 @@ import '@fontsource-variable/inter';
 import './style.css';
 import type { AxesShape, Pt, Shape } from './types';
 import {
-  S, addShapes, base, canRedo, canUndo, closeDoc, commit, copySel, docIndex, docNames, duplicateSel, emit, find, loadSaved, nudge, on, openDoc, paste, withRiders,
+  S, addShapes, base, canRedo, canUndo, closeDoc, commit, copySel, docIndex, docNames, duplicateSel, emit, find, group, loadSaved, mates, nudge, on, openDoc, paste, ungroup, withRiders,
   nextFill, pristine, redo, removeSel, revert, selected, setSel, setTool, switchDoc, undo, INK, type Tool,
 } from './state';
 import { el, fontFamily, labelPos, renderShape } from './render';
@@ -13,7 +13,7 @@ import { bucket } from './fill';
 import { initPanel, openExport } from './panel';
 import { TEMPLATES, UNITS, emptyAxes, type Template } from './templates';
 import { entry, matcher } from './search';
-import { h, icons, toast } from './ui';
+import { h, icons, toast, unfold } from './ui';
 import { initLearn } from './learn/learn';
 
 const svg = document.getElementById('canvas') as unknown as SVGSVGElement;
@@ -119,7 +119,15 @@ function draw() {
 
 function drawOverlay() {
   const k = S.view.k, kids: Node[] = [];
+  // a group gets one box around all of it
+  const boxes = new Map<string, { x1: number; y1: number; x2: number; y2: number }>();
   for (const s of selected()) {
+    const el0 = s.group && shapesG.querySelector<SVGGElement>(`[data-id="${s.id}"]`);
+    if (el0) {
+      const b = el0.getBBox(), u = boxes.get(s.group!) ?? { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
+      boxes.set(s.group!, { x1: Math.min(u.x1, b.x), y1: Math.min(u.y1, b.y), x2: Math.max(u.x2, b.x + b.width), y2: Math.max(u.y2, b.y + b.height) });
+      continue;
+    }
     if (s.type === 'point') {
       kids.push(el('circle', { cx: s.x, cy: s.y, r: Math.max(s.r, 3) + 5 / k, class: 'selbox', 'stroke-width': 1.25 / k }));
       continue;
@@ -128,6 +136,10 @@ function drawOverlay() {
     if (!g) continue;
     const b = g.getBBox(), m = 5 / k;
     kids.push(el('rect', { x: b.x - m, y: b.y - m, width: b.width + m * 2, height: b.height + m * 2, rx: 3 / k, class: 'selbox', 'stroke-width': 1.25 / k, 'stroke-dasharray': `${4 / k} ${3 / k}` }));
+  }
+  for (const u of boxes.values()) {
+    const m = 7 / k;
+    kids.push(el('rect', { x: u.x1 - m, y: u.y1 - m, width: u.x2 - u.x1 + m * 2, height: u.y2 - u.y1 + m * 2, rx: 4 / k, class: 'selbox', 'stroke-width': 1.25 / k, 'stroke-dasharray': `${4 / k} ${3 / k}` }));
   }
   if (S.sel.size === 1) {
     const s = selected()[0];
@@ -316,7 +328,7 @@ function make(tool: Tool, a: Pt, b: Pt, shift = false): Shape | null {
       return { ...base(), type: 'curve', pts: [a, mid, b], label: '', labelAt: 'end', arrowStart: false, arrowEnd: false };
     }
     case 'rect': case 'ellipse':
-      return { ...base(), type: tool, x, y, w, h: hh, fill: 'none', fillOpacity: S.defaults.fillOpacity };
+      return { ...base(), type: tool, x, y, w, h: hh, fill: 'none', fillOpacity: S.defaults.fillOpacity, label: '' };
     case 'axes':
       return { ...base(), stroke: INK, dash: 'solid', type: 'axes', x, y: y + hh, w, h: hh, xLabel: 'Quantity (Q)', yLabel: 'Price (P)', origin: '0', xTick: 'Q', yTick: 'P' };
     default:
@@ -372,7 +384,7 @@ function eraseAt(e: PointerEvent, d: { any: boolean }) {
 // ---------------------------------------------------------------- inline label editing
 
 let editor: { done: (ok: boolean) => void } | null = null;
-const defaultKey = (s: Shape) => (s.type === 'text' ? 'text' : 'label' in s ? 'label' : null);
+const defaultKey = (s: Shape) => (s.type === 'text' ? 'text' : 'label' in s || s.type === 'rect' || s.type === 'ellipse' ? 'label' : null);
 
 function startEdit(s: Shape, key: string) {
   editor?.done(true);
@@ -419,8 +431,9 @@ function downSelect(e: PointerEvent, t: Element, raw: Pt) {
   }
   const id = g.getAttribute('data-id')!, s = find(id)!;
   if (e.shiftKey) {
-    const n = new Set(S.sel);
-    if (!n.delete(id)) n.add(id);
+    // (a group goes in or out of the selection whole)
+    const n = new Set(S.sel), all = mates(id);
+    if (n.has(id)) all.forEach(m => n.delete(m)); else all.forEach(m => n.add(m));
     return setSel(n);
   }
   if (!S.sel.has(id)) setSel([id]);
@@ -561,9 +574,14 @@ svg.addEventListener('pointermove', e => {
       const s = find(d.id);
       if (!s) break;
       d.moved = true;
-      const p = e.shiftKey && s.type === 'line'
+      let p = e.shiftKey && s.type === 'line'
         ? constrain(d.i === 0 ? { x: s.x2, y: s.y2 } : { x: s.x1, y: s.y1 }, raw, e.altKey)
         : snap(raw, e.altKey, new Set([s.id]));
+      // equal sides: a square or a circle, with Shift or when the figure is set to stay that way
+      if ((s.type === 'rect' || s.type === 'ellipse') && (e.shiftKey || s.square)) {
+        const dx = p.x - d.anchor.x, dy = p.y - d.anchor.y, m = Math.max(Math.abs(dx), Math.abs(dy));
+        p = { x: d.anchor.x + (dx < 0 ? -m : m), y: d.anchor.y + (dy < 0 ? -m : m) };
+      }
       // axes take what is drawn on them along: each time from how things stood when the drag began
       if (s.type === 'axes' && !s.loose) d.was ??= { axes: structuredClone(s), riders: structuredClone(riders(S.doc, s)) };
       setHandle(s, d.i, p, d.anchor);
@@ -677,7 +695,13 @@ function double(e: { clientX: number; clientY: number; target: EventTarget | nul
   if (S.tool !== 'select') return;
   // the pointer is captured by the canvas while pressed, so look up what is actually under the cursor
   const t = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element), g = t.closest('#shapes [data-id]');
-  const s = g && find(g.getAttribute('data-id')!);
+  let s = g && find(g.getAttribute('data-id')!);
+  if (!s) {
+    // an unfilled figure is only its outline to the pointer: a double-click anywhere inside it writes in it
+    const p = world(e);
+    s = [...S.doc.shapes].reverse().find(q => (q.type === 'rect' && p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h)
+      || (q.type === 'ellipse' && q.w > 0 && q.h > 0 && ((p.x - q.x - q.w / 2) / (q.w / 2)) ** 2 + ((p.y - q.y - q.h / 2) / (q.h / 2)) ** 2 <= 1));
+  }
   if (!s) return;
   const key = t.closest('[data-key]')?.getAttribute('data-key') ?? defaultKey(s);
   if (key) startEdit(s, key);
@@ -696,8 +720,9 @@ function visible() {
   if (tb.width < W / 2) l = tb.right - r.left;
   else b = hud.getBoundingClientRect().top - r.top;
   // the panel is a column on the right or, collapsed or on a phone, a bar across the top
-  if (pb.height > 90 && pb.width < W * 0.6) rt = pb.left - r.left;
-  else t = Math.min(pb.bottom, pb.top + 54) - r.top;
+  const shut = panelEl.classList.contains('shut');
+  if (!shut && pb.height > 90 && pb.width < W * 0.6) rt = pb.left - r.left;
+  else t = (shut ? pb.bottom : Math.min(pb.bottom, pb.top + 54)) - r.top;
   // a practice question sits beside the tools (or, on a phone, under the top bar)
   const card = document.querySelector<HTMLElement>('#learn-card.show');
   if (card) {
@@ -821,7 +846,7 @@ function buildPresets() {
     const sec = h('div', { class: 'unit' });
     const head = h('button', {
       type: 'button', class: 'unit-head', 'aria-expanded': 'false',
-      onclick: () => { build(); head.setAttribute('aria-expanded', String(sec.classList.toggle('open'))); },
+      onclick: () => { build(); const open = sec.classList.toggle('open'); head.setAttribute('aria-expanded', String(open)); if (open) unfold(inner.parentElement!, inner); },
     }, h('span', { class: 'unit-n' }, String(u.n)), h('span', { class: 'unit-title' }, u.title), h('span', { class: 'unit-count' }, String(list.length)), h('span', { class: 'chev', html: icons.right }));
     sec.append(head, h('div', { class: 'unit-body' }, inner));
     body.append(sec);
@@ -907,7 +932,7 @@ const help = h('div', { class: 'pop help' },
   ...([
     ['Tools', 'V H A L C W P T R O G F D E'], ['Edit a label', 'Double-click or Enter'], ['Subscript / superscript', 'P_1   x^2'],
     ['Presets', 'N'], ['Previous / next diagram', ',   .'], ['Straight angles / squares', 'Shift'], ['Magnet on / off', 'M'], ['Ignore snapping while dragging', 'Alt'], ['Add / remove a curve point', 'Alt-click'],
-    ['Pan', 'Space-drag or scroll'], ['Zoom', 'Pinch or ⌘-scroll'], ['Duplicate', '⌘D'], ['Copy / paste', '⌘C  ⌘V'],
+    ['Pan', 'Space-drag or scroll'], ['Zoom', 'Pinch or ⌘-scroll'], ['Duplicate', '⌘D'], ['Copy / paste', '⌘C  ⌘V'], ['Group / ungroup', '⌘G  ⇧⌘G'], ['Write in a figure', 'Double-click inside'],
     ['Undo / redo', '⌘Z  ⇧⌘Z'], ['Nudge', 'Arrow keys (Shift ×10)'], ['Export', '⌘E'], ['Delete', '⌫'],
   ] as const).map(([a, b]) => h('div', {}, h('span', {}, a), h('kbd', {}, b))));
 hud.append(
@@ -961,7 +986,7 @@ window.addEventListener('keydown', e => {
   if (mod) {
     const act: Record<string, () => void> = {
       z: () => (e.shiftKey ? redo() : undo()), y: redo, c: copySel, v: paste, d: duplicateSel, e: () => { if (S.mode === 'draw') openExport(); },
-      x: () => { copySel(); removeSel(); }, a: () => setSel(S.doc.shapes.map(s => s.id)),
+      x: () => { copySel(); removeSel(); }, a: () => setSel(S.doc.shapes.map(s => s.id)), g: () => (e.shiftKey ? ungroup() : group()),
       '0': () => zoomTo(1), '=': () => zoomTo(S.view.k * 1.25), '-': () => zoomTo(S.view.k / 1.25),
     };
     if (act[key]) { e.preventDefault(); act[key](); }
@@ -1011,3 +1036,29 @@ updateHud();
 fit();
 // labels are measured for selection boxes and fitting, so lay out again once the web font is in
 document.fonts?.ready.then(() => fit());
+
+// ---------------------------------------------------------------- welcome (first visit)
+{
+  const el = document.getElementById('welcome');
+  if (el) {
+    const close = (browse: boolean) => {
+      try { localStorage.setItem('econ.welcome', '1'); } catch { /* storage blocked: it shows again next time */ }
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 220);
+      if (browse) togglePresets(true);
+    };
+    if (document.documentElement.classList.contains('seen')) el.remove();
+    else {
+      // the repository's star count, when GitHub answers (it does not for a private repository)
+      const stars = el.querySelector<HTMLElement>('.welcome-stars');
+      fetch('https://api.github.com/repos/Artevil131/IB_econ_diagrams').then(r => (r.ok ? r.json() : null)).then(d => {
+        if (stars && typeof d?.stargazers_count === 'number') { stars.textContent = `★ ${d.stargazers_count}`; stars.hidden = false; }
+      }).catch(() => { /* offline or rate-limited: the link stands without a count */ });
+      el.addEventListener('click', e => {
+        const go = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;
+        if (go || e.target === el) close(go === 'browse');
+      });
+      addEventListener('keydown', e => { if (e.key === 'Escape' && el.isConnected) close(false); });
+    }
+  }
+}

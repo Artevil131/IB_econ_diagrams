@@ -1,10 +1,12 @@
 import type { AxesShape, Doc, Shape } from './types';
 import { riders, rescale } from './geometry';
-import { S, commit, duplicateSel, emit, on, openDoc, pristine, removeSel, reorder, replaceDoc, selected, setMode } from './state';
+import { S, commit, duplicateSel, emit, group, isGroup, on, openDoc, pristine, removeSel, reorder, replaceDoc, selected, setMode, ungroup } from './state';
 import { emptyAxes } from './templates';
 import { FONTS, dashArray } from './render';
 import { buildSvg, copyPng, download, fileBase, fontCss, pdfIsVector, render, svgDataUrl, type ExportOpts, type Format } from './exporter';
-import { h, icons, toast } from './ui';
+import { glide, h, icons, toast } from './ui';
+
+const baseTitle = document.title;
 
 const PALETTE = ['#0f172a', '#64748b', '#dc2626', '#ea580c', '#ca8a04', '#16a34a', '#0d9488', '#2563eb', '#7c3aed', '#db2777'];
 const NAMES: Record<Shape['type'], string> = {
@@ -260,6 +262,46 @@ function scale(axis: 'x' | 'y') {
   return h('div', { class: 'pair' }, field(`${axis}Max`, 'up to'), stepEl);
 }
 
+/** Width × height of the selected figures. Typing a size keeps each figure centred where it is. */
+function size(figs: Rec[]) {
+  const field = (k: 'w' | 'h') => {
+    const el = h('input', { type: 'text', inputMode: 'decimal', value: String(Math.round(figs[0][k])), 'aria-label': k === 'w' ? 'Width' : 'Height' });
+    el.oninput = () => {
+      const v = parseFloat(el.value.replace(',', '.'));
+      if (!(v > 0)) return;
+      for (const s of figs) {
+        const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+        s[k] = v;
+        if (s.square) s.w = s.h = v;
+        s.x = cx - s.w / 2; s.y = cy - s.h / 2;
+      }
+      const other = k === 'w' ? hEl : wEl;
+      if (figs[0].square && other) other.value = String(Math.round(v));
+      emit('draw');
+    };
+    el.onchange = () => commit();
+    return el;
+  };
+  const wEl: HTMLInputElement = field('w'), hEl: HTMLInputElement = field('h');
+  return h('div', { class: 'pair' }, wEl, hEl);
+}
+/** Equal sides: a square or a circle, and it stays one while it is resized. */
+function equal(figs: Rec[]) {
+  const box = h('input', {
+    type: 'checkbox', checked: figs.every(s => s.square),
+    onchange: () => {
+      for (const s of figs) {
+        s.square = box.checked || undefined;
+        if (!box.checked) continue;
+        const cx = s.x + s.w / 2, cy = s.y + s.h / 2, m = Math.max(s.w, s.h);
+        s.w = s.h = m; s.x = cx - m / 2; s.y = cy - m / 2;
+      }
+      commit(); emit('draw'); emit('panel');
+    },
+  });
+  return h('label', { class: 'switch' }, box, h('i', {}));
+}
+
 // ---- body: changes with the selection ----
 
 function body(): Node[] {
@@ -285,10 +327,13 @@ function body(): Node[] {
     return out;
   }
 
+  // figures drawn before they could hold text get an empty one, so the controls below find it
+  const figs = shapes.filter(s => s.type === 'rect' || s.type === 'ellipse') as unknown as Rec[], figure = figs.length === shapes.length;
+  for (const s of figs) s.label ??= '';
   const b = binder(shapes as unknown as Rec[], true);
   const types = new Set(shapes.map(s => s.type));
   const only = types.size === 1 ? shapes[0].type : null;
-  const title = shapes.length > 1 ? `${shapes.length} ${only ? NAMES[only].toLowerCase() + 's' : 'shapes'}` : NAMES[shapes[0].type];
+  const title = isGroup() ? 'Group' : shapes.length > 1 ? `${shapes.length} ${only ? NAMES[only].toLowerCase() + 's' : 'shapes'}` : NAMES[shapes[0].type];
 
   if (only === 'axes')
     out.push(noted(title, 'New points on these axes are named from the markers: P<sub>1</sub>, Q<sub>1</sub>, P<sub>2</sub>… To number an axis, give it the highest number and the step between numbers — points you plot then line up with them.<br><br><b>Drawing</b> — <b>Follows axes</b>: move or stretch the axes, or change their numbers, and everything drawn on them goes along. <b>Stays put</b>: only the axes change. ' + LABELS,
@@ -309,9 +354,10 @@ function body(): Node[] {
       row('Dot', bseg(b, 'r', [[0, 'None'], [2.5, 'S'], [3.5, 'M'], [5, 'L']]))));
   else if (only === 'text')
     out.push(noted(title, LABELS, row('Text', text(b, 'text'))));
-  else if (b.has('label') && !b.has('dropX'))
-    out.push(noted(title, (only === 'curve' ? 'Drag the round handles to reshape the curve. Alt-click the curve to add a point, Alt-click a handle to remove it. ' : only === 'area' ? 'Name the area, then pick how the name is shown. <b>Text on the diagram</b> writes it on the area: drag the text wherever it reads best, and once it leaves the area a pointer line follows it. <b>Colour key</b> lists a square of the colour with the name under the axes. ' : '') + LABELS,
-      row('Label', text(b, 'label', only === 'area' ? 'e.g. Welfare loss' : 'e.g. D_1')),
+  else if (only && b.has('label') && !b.has('dropX'))
+    out.push(noted(title, (only === 'curve' ? 'Drag the round handles to reshape the curve. Alt-click the curve to add a point, Alt-click a handle to remove it. ' : only === 'area' ? 'Name the area, then pick how the name is shown. <b>Text on the diagram</b> writes it on the area: drag the text wherever it reads best, and once it leaves the area a pointer line follows it. <b>Colour key</b> lists a square of the colour with the name under the axes. ' : figure ? 'Double-click inside the figure to write in it. <b>Equal sides</b> makes it a square or a circle and keeps it one; holding <code>Shift</code> while dragging does the same once. Typing a size keeps the figure centred. ' : '') + LABELS,
+      row(figure ? 'Text' : 'Label', text(b, 'label', figure ? 'Text inside' : only === 'area' ? 'e.g. Welfare loss' : 'e.g. D_1')),
+      figure && row('Size', size(figs)), figure && row('Equal sides', equal(figs)),
       only === 'area' && labelChoice(shapes.filter(s => s.type === 'area')),
       b.has('labelAt') && row('Label at', bseg(b, 'labelAt', [['start', 'Start'], ['end', 'End']]))));
   else out.push(h('section', {}, h('h3', {}, title)));
@@ -319,6 +365,8 @@ function body(): Node[] {
   out.push(section('Style', ...styleRows(b, false, only === 'text')));
   out.push(h('section', {},
     h('div', { class: 'actions' },
+      isGroup() ? h('button', { type: 'button', html: icons.ungroup, 'data-tip': 'Ungroup  ⇧⌘G', onclick: ungroup })
+        : shapes.length > 1 ? h('button', { type: 'button', html: icons.group, 'data-tip': 'Group  ⌘G', onclick: group }) : null,
       h('button', { type: 'button', html: icons.front, 'data-tip': 'Bring to front', onclick: () => reorder('front') }),
       h('button', { type: 'button', html: icons.back, 'data-tip': 'Send to back', onclick: () => reorder('back') }),
       h('button', { type: 'button', html: icons.copy, 'data-tip': 'Duplicate  ⌘D', onclick: duplicateSel }),
@@ -433,7 +481,11 @@ export function initPanel(root: HTMLElement, api: { fit: () => void }) {
   root.append(
     h('div', { class: 'p-head' },
       mode,
-      h('button', { type: 'button', class: 'icon p-toggle', html: icons.sliders, 'aria-label': 'Show or hide the settings', onclick: () => { root.classList.toggle('shut'); api.fit(); } }),
+      h('button', { type: 'button', class: 'icon p-toggle', html: icons.sliders, 'aria-label': 'Show or hide the settings', onclick: () => {
+        // the card glides to its new size, and what it reveals fades in
+        glide(root, () => { root.classList.toggle('shut'); api.fit(); });
+        if (!root.classList.contains('shut')) for (const el of root.querySelectorAll('.p-body, .p-foot')) el.animate?.([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 240 });
+      } }),
       name,
       h('button', { type: 'button', class: 'primary', html: `${icons.download}<span>Export</span>`, 'data-tip': 'Export  ⌘E', onclick: openExport })),
     bodyEl,
@@ -447,7 +499,8 @@ export function initPanel(root: HTMLElement, api: { fit: () => void }) {
   const refresh = () => {
     bodyEl.replaceChildren(...body());
     if (document.activeElement !== name) name.value = S.doc.name;
-    document.title = `${S.doc.name || 'Untitled'} · Econ Diagrams`;
+    // a named diagram names the tab; otherwise the page keeps the title search engines index
+    document.title = S.doc.name && S.doc.name !== 'Untitled diagram' ? `${S.doc.name} · Econ Diagrams` : baseTitle;
   };
   on('panel', refresh);
   on('docs', refresh);

@@ -175,8 +175,15 @@ export function replaceDoc(d: Doc) {
 }
 
 // ---- selection actions ----
+/** A shape's id together with the ids of everything grouped with it. */
+export function mates(id: string): string[] {
+  const g = find(id)?.group;
+  return g ? S.doc.shapes.filter(s => s.group === g).map(s => s.id) : [id];
+}
+
+/** Grouped shapes are selected together: picking one picks them all. */
 export function setSel(ids: Iterable<string>) {
-  S.sel = new Set(ids);
+  S.sel = new Set([...ids].flatMap(mates));
   emit('panel'); emit('draw');
 }
 
@@ -196,9 +203,12 @@ export function addShapes(shapes: Shape[], select = true) {
 }
 
 function cloneShifted(src: Shape[], d: number): Shape[] {
+  // copies of a group form a group of their own
+  const groups = new Map<string, string>();
   return src.map(s => {
     const n = structuredClone(s);
     n.id = uid();
+    if (n.group) n.group = groups.get(n.group) ?? (groups.set(n.group, uid()), groups.get(n.group)!);
     translate(n, d, d);
     return n;
   });
@@ -214,6 +224,22 @@ export function paste() {
   if (!clip.length) return;
   clip = cloneShifted(clip, 20);
   addShapes(structuredClone(clip));
+}
+
+/** Whether the selection is exactly one group. */
+export const isGroup = () => { const l = selected(); return l.length > 1 && !!l[0].group && l.every(s => s.group === l[0].group); };
+export function group() {
+  const l = selected();
+  if (l.length < 2 || isGroup()) return;
+  const g = uid();
+  for (const s of l) s.group = g;
+  commit(); emit('panel'); emit('draw');
+}
+export function ungroup() {
+  const l = selected().filter(s => s.group);
+  if (!l.length) return;
+  for (const s of l) delete s.group;
+  commit(); emit('panel'); emit('draw');
 }
 
 export function reorder(dir: 'front' | 'back') {

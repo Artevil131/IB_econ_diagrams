@@ -132,6 +132,9 @@ export function labelPos(s: Shape, key: string, doc: Doc): { x: number; y: numbe
       } else { x = c.x; y = c.y + f * 0.35; }
       break;
     }
+    case 'rect': case 'ellipse':
+      x = s.x + s.w / 2; y = s.y + s.h / 2 + f * 0.35;
+      break;
     default:
       return null;
   }
@@ -242,6 +245,7 @@ export function renderShape(s: Shape, doc: Doc, editor: boolean): SVGGElement {
         g.appendChild(el('ellipse', { ...a, ...paint }));
         if (editor) g.appendChild(el('ellipse', { ...a, class: 'hit' }));
       }
+      label('label', s.label ?? '');
       break;
     }
     case 'area': {

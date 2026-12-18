@@ -147,7 +147,7 @@ body.learn-board #panel .p-toggle { display: none; }
   #learn-card { left: 8px; right: 8px; top: calc(62px + env(safe-area-inset-top)); width: auto; max-height: calc(100% - 200px - env(safe-area-inset-bottom)); transform: translateY(-6px); }
   .l-answer input { font-size: 16px; }
   .l-home .unit-in { padding-left: 0; }
-  body.learn #panel.shut .p-head { justify-content: space-between; }
+  body.learn .p-head { justify-content: space-between; }
 }
 
 /* ---------- worked examples ---------- */
